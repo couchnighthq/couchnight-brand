@@ -1,0 +1,202 @@
+#!/bin/sh
+# sync-brand: installs couchnight-brand dist/ output into an app repository.
+# Vendored by each app as scripts/sync-brand; keep copies identical to
+# couchnighthq/couchnight-brand tools/sync-brand.
+#
+# The app keeps .couchnight-brand at its root:
+#   version=<release tag, e.g. v0.1.0, or local-<commit> for a local checkout>
+#   sha256=<SHA-256 of the downloaded tarball, or - for a local checkout>
+#   copy=<path under dist/> <destination in the app>     (one line per mapping, any number)
+# A source that is a directory is copied with its contents into the destination directory.
+# A source file goes to the destination path, or into it when the destination ends with /.
+# Paths may not contain spaces, start with / or use "..".
+#
+# Usage, from anywhere inside the app repository:
+#   scripts/sync-brand                          reinstall the pinned version
+#   scripts/sync-brand --version <tag>          move to release <tag> (pins its checksum)
+#   scripts/sync-brand --local <checkout>       copy from a couchnight-brand checkout's dist/
+#   scripts/sync-brand --preset web|android|apple --version <tag>
+#                                               first run: write the default copy= lines
+#
+# Downloads use curl from the public GitHub release (asset couchnight-brand-dist-<tag>.tar.gz,
+# checked against the release's SHA256SUMS). If a tag has no such asset, the tag's source
+# tarball is used instead and its checksum is pinned on first download. Nothing in the app
+# changes until the tarball is verified and unpacked. Files the previous sync installed
+# (listed in .couchnight-brand-files) that this one no longer installs are removed, and
+# .couchnight-brand is written last. No destination may pass through a symlink.
+set -eu
+
+REPO=couchnighthq/couchnight-brand
+BASE=${COUCHNIGHT_BRAND_BASE_URL:-https://github.com/$REPO}
+
+die() { echo "sync-brand: $*" >&2; exit 1; }
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+root=${COUCHNIGHT_BRAND_ROOT:-$(git rev-parse --show-toplevel)}
+config=$root/.couchnight-brand
+list=.couchnight-brand-files
+version='' sha='' local='' preset=''
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT INT TERM
+: > "$tmp/copies"
+
+if [ -f "$config" ]; then
+  version=$(sed -n 's/^version=//p' "$config")
+  sha=$(sed -n 's/^sha256=//p' "$config")
+  sed -n 's/^copy=//p' "$config" > "$tmp/copies"
+fi
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --version) version=${2:?}; sha=; shift 2 ;;
+    --local) local=${2:?}; shift 2 ;;
+    --preset) preset=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+
+if [ -n "$preset" ]; then
+  [ -s "$tmp/copies" ] && die "$config already has copy= lines; edit them instead of using --preset"
+  case $preset in
+    web) cat > "$tmp/copies" <<'EOF'
+web/couchnight-theme.css src/brand/
+web/couchnight-fonts.css src/brand/
+web/couchnight-tailwind.css src/brand/
+web/tokens.ts src/brand/
+web/fonts src/brand/fonts
+assets/web public/brand
+EOF
+    ;;
+    android) cat > "$tmp/copies" <<'EOF'
+android/res android-shared/src/androidMain/res
+android/kotlin android-shared/src/androidMain/kotlin
+android/OFL-Nunito.txt brand/OFL-Nunito.txt
+assets/android brand/assets
+EOF
+    ;;
+    apple) cat > "$tmp/copies" <<'EOF'
+apple/Sources iosApp/Brand/Sources
+apple/CouchNightBrand.xcassets iosApp/Brand/CouchNightBrand.xcassets
+apple/Fonts iosApp/Brand/Fonts
+assets/apple iosApp/Brand/assets
+EOF
+    ;;
+    *) die "--preset must be web, android or apple" ;;
+  esac
+fi
+[ -s "$tmp/copies" ] || die "no copy= lines in $config; pass --preset web|android|apple or add them"
+
+case $version in v*|local-*|'') ;; *) version=v$version ;; esac
+
+if [ -n "$local" ]; then
+  [ -f "$local/tokens/tokens.json" ] && [ -d "$local/dist" ] || die "$local is not a couchnight-brand checkout"
+  rev=$(git -C "$local" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+  [ -z "$(git -C "$local" status --porcelain -- dist 2>/dev/null)" ] || rev=$rev-dirty
+  version=local-$rev sha=-
+  cp -R "$local/dist" "$tmp/dist"
+else
+  [ -n "$version" ] || die "no version pinned; pass --version <tag>"
+  case $version in local-*) die "pinned to a local checkout ($version); rerun with --local <checkout> or --version <tag>" ;; esac
+  asset=couchnight-brand-dist-$version.tar.gz
+  if curl -fsSL -o "$tmp/brand.tar.gz" "$BASE/releases/download/$version/$asset" 2>/dev/null; then
+    if [ -z "$sha" ]; then
+      curl -fsSL -o "$tmp/SHA256SUMS" "$BASE/releases/download/$version/SHA256SUMS" || die "release $version has no SHA256SUMS"
+      sha=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
+      [ -n "$sha" ] || die "SHA256SUMS of $version has no entry for $asset"
+    fi
+  else
+    echo "sync-brand: $version has no $asset; using the tag's source tarball" >&2
+    curl -fsSL -o "$tmp/brand.tar.gz" "$BASE/archive/refs/tags/$version.tar.gz" || die "no release or tag $version in $REPO"
+    [ -n "$sha" ] || sha=$(sha256 "$tmp/brand.tar.gz")
+  fi
+  got=$(sha256 "$tmp/brand.tar.gz")
+  [ "$got" = "$sha" ] || die "checksum mismatch for $version: expected $sha, got $got"
+  # Only relative regular files and directories, nothing that climbs out of the tree.
+  tar -tvzf "$tmp/brand.tar.gz" | awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") { print; bad = 1 } } END { exit bad }' \
+    || die "the tarball contains links or special files"
+  tar -tzf "$tmp/brand.tar.gz" | grep -E '^/|(^|/)\.\.(/|$)' && die "the tarball contains unsafe paths"
+  mkdir "$tmp/x"
+  tar -xzf "$tmp/brand.tar.gz" -C "$tmp/x"
+  top=$(ls "$tmp/x")
+  [ "$(echo "$top" | wc -l)" -eq 1 ] && [ -d "$tmp/x/$top/dist" ] || die "the tarball has no dist/"
+  mv "$tmp/x/$top/dist" "$tmp/dist"
+fi
+
+( cd "$tmp/dist" && find . -type l ) | grep -q . && die "dist/ contains symlinks"
+
+bad_path() { case $1 in ''|/*|..|../*|*/..|*/../*) return 0 ;; *) return 1 ;; esac; }
+# True when no part of the relative path $1 is a symlink inside the app.
+contained() {
+  rest=$1 cur=$root
+  while [ -n "$rest" ]; do
+    case $rest in */*) part=${rest%%/*} rest=${rest#*/} ;; *) part=$rest rest= ;; esac
+    cur=$cur/$part
+    [ -L "$cur" ] && return 1
+  done
+  return 0
+}
+
+# Plan: "<source under dist> <destination in app>" per file.
+: > "$tmp/plan"
+while read -r src dest extra; do
+  [ -z "$src" ] && continue
+  [ -n "$dest" ] && [ -z "$extra" ] || die "bad copy line: $src $dest $extra"
+  bad_path "$src" && die "unsafe source path $src"
+  bad_path "$dest" && die "unsafe destination path $dest"
+  src=${src%/}
+  if [ -d "$tmp/dist/$src" ]; then
+    d=${dest%/}
+    ( cd "$tmp/dist/$src" && find . -type f | sed 's|^\./||' | LC_ALL=C sort ) | while IFS= read -r f; do
+      echo "$src/$f $d/$f"
+    done >> "$tmp/plan"
+  elif [ -f "$tmp/dist/$src" ]; then
+    case $dest in */) echo "$src ${dest}${src##*/}" ;; *) echo "$src $dest" ;; esac >> "$tmp/plan"
+  else
+    die "dist/$src does not exist in $version"
+  fi
+done < "$tmp/copies"
+
+cut -d' ' -f2 "$tmp/plan" | LC_ALL=C sort > "$tmp/new-list"
+[ -z "$(LC_ALL=C uniq -d "$tmp/new-list")" ] || die "two copy= lines write the same file: $(LC_ALL=C uniq -d "$tmp/new-list" | head -1)"
+for meta in "$list" .couchnight-brand .couchnight-brand.tmp; do
+  contained "$meta" || die "$root/$meta is a symlink; refusing to write there"
+done
+while IFS= read -r path; do
+  contained "$path" || die "$path goes through a symlink in the app; refusing to write there"
+done < "$tmp/new-list"
+
+if [ -f "$root/$list" ]; then
+  while IFS= read -r path; do bad_path "$path" && die "$root/$list has unsafe path '$path'; fix it by hand"; done < "$root/$list"
+  LC_ALL=C sort "$root/$list" > "$tmp/old-list"
+else
+  : > "$tmp/old-list"
+fi
+LC_ALL=C comm -23 "$tmp/old-list" "$tmp/new-list" > "$tmp/remove"
+
+while read -r src dest; do
+  mkdir -p "$(dirname "$root/$dest")"
+  cp "$tmp/dist/$src" "$root/$dest"
+done < "$tmp/plan"
+
+# Only regular files; leave links and anything else alone.
+while IFS= read -r path; do
+  contained "$path" || continue
+  if [ -f "$root/$path" ] && [ ! -L "$root/$path" ]; then
+    rm -f "$root/$path"
+    rmdir "$(dirname "$root/$path")" 2>/dev/null || true
+  fi
+done < "$tmp/remove"
+
+cp "$tmp/new-list" "$root/$list"
+{
+  printf 'version=%s\nsha256=%s\n' "$version" "$sha"
+  sed 's/^/copy=/' "$tmp/copies" | grep -v '^copy=$'
+} > "$root/.couchnight-brand.tmp"
+mv "$root/.couchnight-brand.tmp" "$config"
+echo "sync-brand: couchnight-brand $version installed ($(wc -l < "$tmp/new-list" | tr -d ' ') files)" >&2

@@ -1,0 +1,12 @@
+CouchNight artwork
+Copyright (c) 2026 CouchNight. All rights reserved.
+
+This covers the logo, plush play-button mark, wordmark artwork, lockups, wallpapers and every
+image derived from them, including everything under dist/assets/. The CouchNight name and logo
+are trademarks of CouchNight.
+
+These files are published so CouchNight's own apps can use them. No licence is granted to use,
+copy, modify or redistribute them for any other purpose without written permission.
+
+The MIT licence in LICENSE covers only the tooling and generated theme code, and the SIL Open
+Font License in fonts/OFL.txt covers only the Nunito font files.

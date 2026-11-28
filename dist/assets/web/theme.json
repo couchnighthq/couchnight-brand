@@ -1,0 +1,6 @@
+{
+  "theme_color": "#1D1238",
+  "background_color": "#1D1238",
+  "colors": {"indigo": "#1D1238", "cream": "#FFF1DC", "amber": "#FFA62B", "velvetOrange": "#F28C1E", "rust": "#D9532A"},
+  "fonts": {"heading": "Nunito ExtraBold", "body": "Nunito Regular"}
+}

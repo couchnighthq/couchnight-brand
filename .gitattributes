@@ -1,0 +1,6 @@
+*.png binary
+*.ttf binary
+*.woff binary
+*.ico binary
+dist/** linguist-generated=true
+docs/tokens.md linguist-generated=true

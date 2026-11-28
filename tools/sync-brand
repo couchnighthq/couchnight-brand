@@ -189,7 +189,9 @@ while IFS= read -r path; do
   contained "$path" || continue
   if [ -f "$root/$path" ] && [ ! -L "$root/$path" ]; then
     rm -f "$root/$path"
-    rmdir "$(dirname "$root/$path")" 2>/dev/null || true
+    # Remove directories the sync emptied, up to (not including) the app root.
+    d=$(dirname "$path")
+    while [ "$d" != . ] && rmdir "$root/$d" 2>/dev/null; do d=$(dirname "$d"); done
   fi
 done < "$tmp/remove"
 

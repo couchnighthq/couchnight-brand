@@ -50,7 +50,7 @@ Preset `web`:
 |---|---|
 | `web/couchnight-theme.css`, `couchnight-fonts.css`, `couchnight-tailwind.css`, `tokens.ts` | `src/brand/` |
 | `web/fonts/` (Nunito Regular/ExtraBold WOFF + OFL) | `src/brand/fonts/` |
-| `assets/web/` (favicons, PWA icons, OG image, nav lockup, theme.json) | `public/brand/` |
+| `assets/web/` (favicons, PWA icons, notification badge, sidebar logo, theme.json) | `public/brand/` |
 
 ```css
 /* src/app.css, after @import "tailwindcss"; */
@@ -71,7 +71,9 @@ Preset `web`:
 - TypeScript: `import { tokens } from "@/brand/tokens"` for canvas/inline styles (`tokens.color.dark.accent`)
   or `tokens.cssVar.dark.accent` for a `var(...)` string.
 - Point `index.html` / `site.webmanifest` at `public/brand/favicon.ico`, `apple-touch-icon.png`,
-  `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `og-image-1200x630.png`.
+  `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. The sidebar logo is
+  `sidebar-logo-532x144.png` (the owner's 532x144 export, used as-is). There is no OG image: the
+  owner has not designed that slot.
 
 ## couchnight-android (Kotlin, Compose; phone + Android TV, shared module)
 
@@ -82,7 +84,7 @@ Preset `android`:
 | `android/res/` (`values/couchnight_colors.xml`, `font/nunito_regular.ttf`, `font/nunito_extrabold.ttf`) | `android-shared/src/androidMain/res/` |
 | `android/kotlin/` (`net/couchnight/brand/CouchNightColors.kt`, `CouchNightTypography.kt`) | `android-shared/src/androidMain/kotlin/` |
 | `android/OFL-Nunito.txt` | `brand/OFL-Nunito.txt` |
-| `assets/android/` (launcher mipmaps, adaptive icon XML, notification icon, TV banner, Play Store art) | `brand/assets/` (staging) |
+| `assets/android/` (launcher mipmaps incl. adaptive background, adaptive icon XML, notification icon, TV launcher (`tv/`), TV banner, Play Store icon) | `brand/assets/` (staging) |
 
 - The colours file is named `couchnight_colors.xml` (not `colors.xml`) so it merges beside the
   module's own `colors.xml` instead of replacing it. Names: `@color/couchnight_indigo`,
@@ -127,7 +129,7 @@ Preset `apple`:
 | `apple/Sources/` (`CouchNightColors.swift`, `CouchNightTheme.swift`) | `iosApp/Brand/Sources/` |
 | `apple/CouchNightBrand.xcassets/` (one `.colorset` per colour) | `iosApp/Brand/CouchNightBrand.xcassets/` |
 | `apple/Fonts/` (Nunito Regular/ExtraBold TTF + OFL) | `iosApp/Brand/Fonts/` |
-| `assets/apple/` (AppIcon 1024, macOS icon, tvOS layered icon + Top Shelf, launch image) | `iosApp/Brand/assets/` (staging) |
+| `assets/apple/` (AppIcon 1024, macOS sizes, tvOS layered icon + Top Shelf) | `iosApp/Brand/assets/` (staging) |
 
 - Add `iosApp/Brand` to each target's sources in `project.yml` (XcodeGen) so all three targets
   (iOS, tvOS, macOS) get the Swift files, the colour catalog and the fonts.

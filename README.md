@@ -13,12 +13,12 @@ file, `.couchnight-brand`. See [docs/consuming.md](docs/consuming.md).
 
 | Path | Contents |
 |---|---|
-| `art/figma/` | Exports from Figma (2x): app icon, the "Projectionist head" mark (2048px), horizontal lockup (also as `lockup-horizontal-cream.png`, Figma node `26:2`), stacked lockup, one-colour wordmarks (cream, indigo), 1920x540 banner, TV wallpaper, palette and type sheet |
-| `art/source/` | The 1024px "Projectionist head" mark (a rounded camera body with an amber-ringed lens), the source images behind the Figma fills: `mark-projectionist-head-original.jpg` (full-bleed on indigo, with its warm glow; master for every square icon) and `mark-projectionist-head-cutout.png` (same render, camera body only, transparent; used for lockups, tvOS front layer and the single-colour shapes) |
+| `art/figma/slots/` | **The only image inputs.** The owner's Figma exports, one file per platform slot, each designed at its exact size (see [Figma slot exports](#figma-slot-exports)) |
+| `art/figma/*.png`, `art/source/` | Earlier exports and the raw 1024px render. Reference only: nothing is generated from them any more |
 | `fonts/` | `Nunito-Variable.ttf` and its `OFL.txt` |
 | `tokens/tokens.json` | **Single source of truth** (W3C design-tokens format): brand colours, semantic dark theme, typography, radii, spacing, focus |
 | `tools/build_tokens.py` | tokens -> `dist/{web,android,apple,json,fonts}` and `docs/tokens.md` (fails if a text pair misses WCAG AA) |
-| `tools/generate_assets.py` | art -> `dist/assets/{common,android,apple,web}` (icons, adaptive icons, favicons, TV banners, Top Shelf, wordmark SVGs) |
+| `tools/generate_assets.py` | slot exports -> `dist/assets/{common,android,apple,web}`: copies, uniform downscales and lossless format conversions only, never a rebuild |
 | `tools/build_all.sh`, `Makefile` | `make all` runs both; `make check` also fails if the committed output is stale |
 | `tools/sync-brand` | POSIX sh script apps vendor as `scripts/sync-brand` |
 | `tools/release_tarball.sh` | Builds the release asset `couchnight-brand-dist-<tag>.tar.gz` + `SHA256SUMS` |
@@ -68,19 +68,53 @@ Pillow/fontTools versions; a different Pillow can change PNG bytes).
    ```
 5. In each app: `scripts/sync-brand --version v0.2.0`, review, commit the pin and files.
 
-Changing artwork: replace files in `art/` (keep the names), `make all`, then the same steps 3-5.
+Changing artwork: re-export the changed frame from Figma into `art/figma/slots/` (same name, same
+pixel size; transparent slots keep their alpha), `make all`, then the same steps 3-5. Never edit,
+redraw or recomposite artwork here.
 
-## Figma source
+## Figma slot exports
 
-Figma file **"CouchNight-Logo"**, section **"CouchNight Brand Set"** (node `5:2`). Exported
-2026-12-21 at 2x, after the mark changed from the 3D plush play button to the "Projectionist head"
-and the wordmark became one colour (cream on indigo, indigo on cream). Node map: app icon `5:3`
-(mark `5:4`), horizontal lockup `5:6`, stacked lockup `5:10`, wordmarks `5:14` / `5:17`, banner
-`5:20`, wallpaper `5:24`, palette and type `5:28`, horizontal lockup with cream wordmark `26:2`.
-The concept frames `1:2`, `2:2`, `3:3`, `4:2` are old concepts and are not exported. Figma is the design
-source for the artwork; `tokens/tokens.json` is the source for colour and type values in code. If
-a colour changes in Figma, update the token to match (the velvet orange and rust values are
-approximate, matched by eye to the render).
+Figma file key `foYgrYSD1RUfPAHgZkZyTq`, section **"CouchNight Brand Set"** (node `5:2`). The owner
+designs every asset at its exact slot size in a frame named `Export / ...`; each frame is exported
+as-is into `art/figma/slots/` and **never rebuilt**. `tools/generate_assets.py` may only:
+
+1. copy a slot file byte for byte,
+2. uniformly downscale a whole slot to a smaller platform size (e.g. App icon 1024 -> Android
+   mipmaps, macOS sizes, web icons),
+3. convert format without a visual change: RGBA with no transparency -> RGB, PNG -> ICO, the cream
+   flat mark -> a white-on-alpha mask where the platform reads alpha only (Android notification and
+   themed icons, the web notification badge).
+
+It never re-positions, re-scales parts, pads, crops, recolours, feathers, traces, redraws or
+composites. It checks every slot's pixel size and transparency on load. A platform slot no
+export fills under these rules is not generated (today: Android round launcher icons, TV banner
+above xhdpi, Play feature graphic and TV banner 1280x720, iOS launch image, OG image, and the
+font-built wordmark SVG/PNGs); ask the owner for a Figma frame instead of making one here.
+
+| Slot file | Figma node | Size | Notes |
+|---|---|---|---|
+| `app-icon-1024.png` | `35:7` Export / App icon | 1024x1024 | opaque |
+| `flat-mark-1024.png`, `flat-mark.svg` | `35:9` Export / Flat mark, one colour | 1024x1024 | cream line art on transparent |
+| `android-adaptive-foreground-432.png` | `35:11` | 432x432 | transparent |
+| `android-adaptive-background-432.png` | `35:13` | 432x432 | opaque |
+| `tvos-icon-appstore-back-1280x768.png` / `-front-` | `35:15` / `35:17` | 1280x768 | front transparent |
+| `web-sidebar-logo-532x144.png`, `.svg` | `35:19` | 532x144 | transparent |
+| `phone-app-logo-764x400.png`, `.svg` | `35:21` | 764x400 | transparent |
+| `tvos-icon-back-400x240@1x.png`, `@2x` | `35:23` | 400x240 @1x, @2x | opaque |
+| `tvos-icon-front-400x240@1x.png` | `35:25` | 400x240 | transparent; dist's @2x is the 1280x768 App Store front downscaled (same layout) |
+| `android-tv-banner-320x180.png` | `35:27` | 320x180 | opaque |
+| `small-icon-48.png` / `small-icon-32.png` | `35:29` / `35:31` | 48x48 / 32x32 | transparent; favicon 16 = the 32 downscaled |
+| `tvos-topshelf-1920x720@1x.png`, `@2x` | `35:3` | 1920x720 @1x, @2x | opaque |
+| `tvos-topshelf-wide-2320x720@1x.png`, `@2x` | `35:5` | 2320x720 @1x, @2x | opaque |
+
+How they were exported (2026-12-21): opaque frames with the Figma MCP `download_assets` (PNG, scale
+given explicitly). That export composites a frame onto its section's background, so the
+transparent frames were taken with `get_screenshot` (`contentsOnly`, at the frame's own size),
+which keeps the alpha; composited back onto the section colour they match the `download_assets`
+export to within 3/255. The SVGs are the `download_assets` SVG exports with the three elements
+Figma adds for the surrounding section (a grey canvas rect, the section fill and its border)
+removed; the frame's own content is unchanged. The logo SVGs embed the mark as a raster image.
+The old concept frames and `38:2` "Brand guidelines and applications" are not exported.
 
 ## Licences
 

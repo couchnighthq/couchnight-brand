@@ -79,6 +79,50 @@ def mark_shape(size=1024):
 SHAPE = mark_shape()
 
 
+def mark_flat_svg(path, steps=720):
+    """Single-colour vector of the mark: the camera outline traced from the cut-out's alpha by
+    casting rays from the body centre (the outline is star-shaped from there), smoothed into
+    cubic Beziers, with the lens as a ring (even-odd fill). Units are cut-out pixels; the
+    viewBox is the outline's bounding box."""
+    import math
+    m = alpha.point(lambda v: 255 if v > 128 else 0)
+    px = m.load()
+    cx, cy = (sil_box[0] + sil_box[2]) / 2, (sil_box[1] + sil_box[3]) / 2
+    pts = []
+    for i in range(steps):
+        t = 2 * math.pi * i / steps
+        dx, dy = math.cos(t), math.sin(t)
+        r, last = 0.0, 0.0
+        while True:
+            x, y = int(cx + dx * r), int(cy + dy * r)
+            if not (0 <= x < W and 0 <= y < W):
+                break
+            if px[x, y]:
+                last = r
+            r += 0.5
+        pts.append((t, last))
+    k = 2  # circular moving average of the radii removes pixel noise from the trace
+    rs = [sum(pts[(i + j) % steps][1] for j in range(-k, k + 1)) / (2 * k + 1) for i in range(steps)]
+    pts = [(cx + math.cos(t) * r, cy + math.sin(t) * r) for (t, _), r in zip(pts, rs)]
+    x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts)
+    x1, y1 = max(p[0] for p in pts), max(p[1] for p in pts)
+    f = lambda v: ("%.2f" % v).rstrip("0").rstrip(".")
+    P = [(p[0] - x0, p[1] - y0) for p in pts]
+    n = len(P)
+    d = [f"M{f(P[0][0])} {f(P[0][1])}"]
+    for i in range(n):  # Catmull-Rom -> cubic Bezier
+        p0, p1, p2, p3 = P[i - 1], P[i], P[(i + 1) % n], P[(i + 2) % n]
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+        d.append(f"C{f(c1[0])} {f(c1[1])} {f(c2[0])} {f(c2[1])} {f(p2[0])} {f(p2[1])}")
+    d.append("Z")
+    lx, ly = LENS_C[0] * W - x0, LENS_C[1] * W - y0
+    for r in (LENS_R_IN * W, LENS_GLASS_R * W):
+        d.append(f"M{f(lx - r)} {f(ly)}a{f(r)} {f(r)} 0 1 0 {f(2 * r)} 0a{f(r)} {f(r)} 0 1 0 {f(-2 * r)} 0Z")
+    _w(path, f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {f(x1 - x0)} {f(y1 - y0)}" role="img" '
+             f'aria-label="CouchNight"><path fill="{hexc(AMBER)}" fill-rule="evenodd" d="{"".join(d)}"/></svg>\n')
+
+
 def silhouette(colour=(255, 255, 255)):
     s = Image.new("RGBA", SHAPE.size, colour + (0,))
     s.putalpha(SHAPE)
@@ -199,9 +243,10 @@ for q, s in DPI.items():
     rnd.putalpha(m)
     save(rnd, "android", f"mipmap-{q}", "ic_launcher_round.png")
     a = round(108 * s)
-    # adaptive foreground: body ~56dp of the 108dp canvas; its farthest pixel (the ears, ~0.5 x width
-    # from centre) sits ~28dp out, inside the 33dp-radius safe zone
-    fg = square_render(a * 4, 56 / 108).resize((a, a), Image.LANCZOS)
+    # adaptive foreground: the transparent camera body (the launcher owns the mask; the background
+    # layer is ic_launcher_background). Body 64.5dp of the 108dp canvas; its farthest pixel (~0.5 x
+    # width from centre) sits ~32.4dp out, inside the 33dp-radius safe zone.
+    fg = fit_on((a * 4, a * 4), cutout.crop(sil_box), 64.5 / 108).resize((a, a), Image.LANCZOS)
     save(fg, "android", f"mipmap-{q}", "ic_launcher_foreground.png")
     mono = fit_on((a, a), silhouette(), 50 / 108)
     save(mono, "android", f"mipmap-{q}", "ic_launcher_monochrome.png")
@@ -221,7 +266,8 @@ _w(out("android", "mipmap-anydpi-v26", "ic_launcher.xml"),
     '    <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>\n'
     '</adaptive-icon>\n')
 for q, s in (("xhdpi", 1), ("xxhdpi", 1.5), ("xxxhdpi", 2)):
-    save(lockup_canvas((round(320 * s), round(180 * s)), 0.9), "android", f"drawable-{q}", "tv_banner.png")
+    # stacked lockup, so it survives Fire TV's centred-square crop of the banner
+    save(lockup_canvas((round(320 * s), round(180 * s)), 0.9, stacked=True), "android", f"drawable-{q}", "tv_banner.png")
 save(square_render(512, ICON), "android", "play-store", "icon-512.png")
 save(lockup_canvas((1024, 500), 0.8), "android", "play-store", "feature-graphic-1024x500.png")
 save(lockup_canvas((1280, 720), 0.7), "android", "play-store", "tv-banner-1280x720.png")
@@ -283,6 +329,25 @@ def nav_lockup(height):
 
 save(nav_lockup(400), "web", "nav-lockup-400h.png")
 save(nav_lockup(400), "common", "lockup-horizontal-transparent.png")
+
+
+def stacked_lockup(height):
+    """Mark over the one-colour cream wordmark, transparent (Figma stacked lockup proportions)."""
+    mark = cutout.crop(sil_box)
+    mh = round(height * 0.62)
+    mark = mark.resize((round(mark.width * mh / mark.height), mh), Image.LANCZOS)
+    wm = wordmark_png(2000)
+    ww = round(mark.width * 1.55)
+    wm = wm.resize((ww, round(wm.height * ww / wm.width)), Image.LANCZOS)
+    gap = round(height * 0.06)
+    h = mh + gap + wm.height
+    c = Image.new("RGBA", (max(mark.width, wm.width), h), (0, 0, 0, 0))
+    c.alpha_composite(mark, ((c.width - mark.width) // 2, 0))
+    c.alpha_composite(wm, ((c.width - wm.width) // 2, mh + gap))
+    return c
+
+save(stacked_lockup(800), "common", "lockup-stacked-transparent.png")
+mark_flat_svg(out("common", "mark-flat.svg"))
 
 shutil.copyfile(os.path.join(ART, "COPYRIGHT"), os.path.join(OUT, "COPYRIGHT"))
 n = sum(len(f) for _, _, f in os.walk(OUT))

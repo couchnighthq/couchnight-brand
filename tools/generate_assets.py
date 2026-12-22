@@ -7,8 +7,7 @@ inputs. This script never rebuilds the artwork. Each output is one slot file, ei
   - copied byte for byte,
   - uniformly downscaled as a whole to a smaller platform size,
   - or converted without a visual change: RGBA with no transparency -> RGB (stores that reject
-    alpha), PNGs -> ICO, and the cream flat mark -> a white-on-alpha mask (Android notification,
-    themed-icon and web badge slots use the alpha only).
+    alpha), PNGs -> ICO.
 No compositing, cropping, padding, re-positioning, recolouring, feathering, tracing or redrawing.
 A platform slot that no export fills under those rules is left out (see README.md).
 
@@ -59,7 +58,9 @@ SLOT_SPECS = {
     "tvos-icon-back-400x240@1x.png": ((400, 240), False),          # 35:23 @1x
     "tvos-icon-back-400x240@2x.png": ((800, 480), False),          # 35:23 @2x
     "tvos-icon-front-400x240@1x.png": ((400, 240), True),          # 35:25 @1x
-    "android-tv-banner-320x180.png": ((320, 180), False),          # 35:27
+    "android-tv-firetv-banner-320x180.png": ((320, 180), False),   # 43:10, logo inside centre 180
+    "android-themed-icon-432.png": ((432, 432), True),             # 43:3, white line art
+    "notification-icon-96.png": ((96, 96), True),                  # 43:7, white line art
     "small-icon-48.png": ((48, 48), True),                         # 35:29
     "small-icon-32.png": ((32, 32), True),                         # 35:31
     "tvos-topshelf-1920x720@1x.png": ((1920, 720), False),         # 35:3 @1x
@@ -98,22 +99,8 @@ def scaled(slot, size, rgb_only=False):
     return im if im.size == size else im.resize(size, Image.LANCZOS)
 
 
-def white_mask(img):
-    """The image's alpha as white-on-transparent (Android/web monochrome slots read alpha only)."""
-    m = Image.new("RGBA", img.size, (255, 255, 255, 0))
-    m.putalpha(img.getchannel("A"))
-    return m
-
-
 def save(img, *parts, **kw):
     img.save(out(*parts), **kw)
-
-
-FLAT_MASK = white_mask(SLOT["flat-mark-1024.png"].convert("RGBA"))
-
-
-def flat_mask(n):
-    return FLAT_MASK.resize((n, n), Image.LANCZOS)
 
 
 # ---------------------------------------------------------------- common
@@ -132,12 +119,20 @@ for q, s in DPI.items():
     save(scaled("app-icon-1024.png", (n, n), rgb_only=True), "android", f"mipmap-{q}", "ic_launcher.png")
     save(scaled("android-adaptive-foreground-432.png", (a, a)), "android", f"mipmap-{q}", "ic_launcher_foreground.png")
     save(scaled("android-adaptive-background-432.png", (a, a), rgb_only=True), "android", f"mipmap-{q}", "ic_launcher_background.png")
-    save(flat_mask(a), "android", f"mipmap-{q}", "ic_launcher_monochrome.png")
-    save(flat_mask(st), "android", f"drawable-{q}", "ic_stat_couchnight.png")
+    # Themed icon and notification icon: the owner's white line-art exports (alpha is what the
+    # platform reads). The largest density is the export byte for byte.
+    if a == 432:
+        copy("android-themed-icon-432.png", "android", f"mipmap-{q}", "ic_launcher_monochrome.png")
+    else:
+        save(scaled("android-themed-icon-432.png", (a, a)), "android", f"mipmap-{q}", "ic_launcher_monochrome.png")
+    if st == 96:
+        copy("notification-icon-96.png", "android", f"drawable-{q}", "ic_stat_couchnight.png")
+    else:
+        save(scaled("notification-icon-96.png", (st, st)), "android", f"drawable-{q}", "ic_stat_couchnight.png")
 for q, s in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
     n = round(80 * s)  # Android TV legacy launcher sizes
     save(scaled("app-icon-1024.png", (n, n), rgb_only=True), "android", "tv", f"mipmap-{q}", "ic_launcher.png")
-save(opaque("android-tv-banner-320x180.png"), "android", "drawable-xhdpi", "tv_banner.png")
+save(opaque("android-tv-firetv-banner-320x180.png"), "android", "drawable-xhdpi", "tv_banner.png")
 save(scaled("app-icon-1024.png", (512, 512), rgb_only=True), "android", "play-store", "icon-512.png")
 _w(out("android", "values", "ic_launcher_colors.xml"),
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
@@ -182,7 +177,7 @@ save(scaled("app-icon-1024.png", (180, 180), rgb_only=True), "web", "apple-touch
 for n in (192, 512):
     save(scaled("app-icon-1024.png", (n, n), rgb_only=True), "web", f"icon-{n}.png")
 save(scaled("app-icon-1024.png", (512, 512), rgb_only=True), "web", "icon-maskable-512.png")
-save(flat_mask(96), "web", "notification-badge-96.png")
+copy("notification-icon-96.png", "web", "notification-badge-96.png")
 copy("web-sidebar-logo-532x144.png", "web", "sidebar-logo-532x144.png")
 copy("web-sidebar-logo-532x144.svg", "web", "sidebar-logo-532x144.svg")
 _w(out("web", "theme.json"),

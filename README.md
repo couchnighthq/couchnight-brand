@@ -81,9 +81,7 @@ as-is into `art/figma/slots/` and **never rebuilt**. `tools/generate_assets.py` 
 1. copy a slot file byte for byte,
 2. uniformly downscale a whole slot to a smaller platform size (e.g. App icon 1024 -> Android
    mipmaps, macOS sizes, web icons),
-3. convert format without a visual change: RGBA with no transparency -> RGB, PNG -> ICO, the cream
-   flat mark -> a white-on-alpha mask where the platform reads alpha only (Android notification and
-   themed icons, the web notification badge).
+3. convert format without a visual change: RGBA with no transparency -> RGB, PNG -> ICO.
 
 It never re-positions, re-scales parts, pads, crops, recolours, feathers, traces, redraws or
 composites. It checks every slot's pixel size and transparency on load. A platform slot no
@@ -102,7 +100,9 @@ font-built wordmark SVG/PNGs); ask the owner for a Figma frame instead of making
 | `phone-app-logo-764x400.png`, `.svg` | `35:21` | 764x400 | transparent |
 | `tvos-icon-back-400x240@1x.png`, `@2x` | `35:23` | 400x240 @1x, @2x | opaque |
 | `tvos-icon-front-400x240@1x.png` | `35:25` | 400x240 | transparent; dist's @2x is the 1280x768 App Store front downscaled (same layout) |
-| `android-tv-banner-320x180.png` | `35:27` | 320x180 | opaque |
+| `android-tv-firetv-banner-320x180.png` | `43:10` Export / Android TV + Fire TV banner | 320x180 | opaque; stacked logo inside the centre 180x180 Fire TV crop (replaces `35:27`) |
+| `android-themed-icon-432.png` | `43:3` Export / Android themed icon | 432x432 | transparent, white line art inside the centre 264 (Android monochrome layer) |
+| `notification-icon-96.png` | `43:7` Export / Notification icon | 96x96 | transparent, white line art (Android `ic_stat`, web notification badge) |
 | `small-icon-48.png` / `small-icon-32.png` | `35:29` / `35:31` | 48x48 / 32x32 | transparent; favicon 16 = the 32 downscaled |
 | `tvos-topshelf-1920x720@1x.png`, `@2x` | `35:3` | 1920x720 @1x, @2x | opaque |
 | `tvos-topshelf-wide-2320x720@1x.png`, `@2x` | `35:5` | 2320x720 @1x, @2x | opaque |
@@ -110,7 +110,8 @@ font-built wordmark SVG/PNGs); ask the owner for a Figma frame instead of making
 How they were exported (2026-12-21): opaque frames with the Figma MCP `download_assets` (PNG, scale
 given explicitly). That export composites a frame onto its section's background, so the
 transparent frames were taken with `get_screenshot` (`contentsOnly`, at the frame's own size),
-which keeps the alpha; composited back onto the section colour they match the `download_assets`
+which keeps the alpha and leaves out the locked "Guide (not exported)" shapes that sit on top of
+43:3, 43:7 and 43:10 as siblings; composited back onto the section colour they match the `download_assets`
 export to within 3/255. The SVGs are the `download_assets` SVG exports with the three elements
 Figma adds for the surrounding section (a grey canvas rect, the section fill and its border)
 removed; the frame's own content is unchanged. The logo SVGs embed the mark as a raster image.

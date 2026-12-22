@@ -13,8 +13,8 @@ file, `.couchnight-brand`. See [docs/consuming.md](docs/consuming.md).
 
 | Path | Contents |
 |---|---|
-| `art/figma/` | Exports from Figma: app icon, horizontal and stacked lockups, wordmarks (cream, indigo), TV wallpaper, palette and type sheet |
-| `art/source/` | `mark-3d-plush-play-original.png`, the 1024px render of the plush play-button mark; master for every icon |
+| `art/figma/` | Exports from Figma (2x): app icon, the "Projectionist head" mark (2048px), horizontal lockup (also as `lockup-horizontal-cream.png`, Figma node `26:2`), stacked lockup, one-colour wordmarks (cream, indigo), 1920x540 banner, TV wallpaper, palette and type sheet |
+| `art/source/` | The 1024px "Projectionist head" mark (a rounded camera body with an amber-ringed lens), the source images behind the Figma fills: `mark-projectionist-head-original.jpg` (full-bleed on indigo, with its warm glow; master for every square icon) and `mark-projectionist-head-cutout.png` (same render, camera body only, transparent; used for lockups, tvOS front layer and the single-colour shapes) |
 | `fonts/` | `Nunito-Variable.ttf` and its `OFL.txt` |
 | `tokens/tokens.json` | **Single source of truth** (W3C design-tokens format): brand colours, semantic dark theme, typography, radii, spacing, focus |
 | `tools/build_tokens.py` | tokens -> `dist/{web,android,apple,json,fonts}` and `docs/tokens.md` (fails if a text pair misses WCAG AA) |
@@ -73,7 +73,11 @@ Changing artwork: replace files in `art/` (keep the names), `make all`, then the
 ## Figma source
 
 Figma file **"CouchNight-Logo"**, section **"CouchNight Brand Set"** (node `5:2`). Exported
-2026-11-27. The 1920x540 banner (node `5:20`) has not been exported yet. Figma is the design
+2026-12-21 at 2x, after the mark changed from the 3D plush play button to the "Projectionist head"
+and the wordmark became one colour (cream on indigo, indigo on cream). Node map: app icon `5:3`
+(mark `5:4`), horizontal lockup `5:6`, stacked lockup `5:10`, wordmarks `5:14` / `5:17`, banner
+`5:20`, wallpaper `5:24`, palette and type `5:28`, horizontal lockup with cream wordmark `26:2`.
+The concept frames `1:2`, `2:2`, `3:3`, `4:2` are old concepts and are not exported. Figma is the design
 source for the artwork; `tokens/tokens.json` is the source for colour and type values in code. If
 a colour changes in Figma, update the token to match (the velvet orange and rust values are
 approximate, matched by eye to the render).

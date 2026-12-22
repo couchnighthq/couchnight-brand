@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate every CouchNight platform asset (icons, wordmarks, banners) from the brand art.
 
-Inputs:  art/source/mark-3d-plush-play-original.png (1024 render on indigo),
+Inputs:  art/source/mark-projectionist-head-original.jpg (1024 render on indigo, with glow),
+         art/source/mark-projectionist-head-cutout.png (same render, camera body only, transparent),
          art/figma/lockup-horizontal.png, art/figma/lockup-stacked.png,
          fonts/Nunito-Variable.ttf, colours from tokens/tokens.json
 Output:  dist/assets/{common,android,apple,web}/
@@ -45,67 +46,42 @@ def save(img, *parts, **kw):
 
 
 # ---------------------------------------------------------------- sources
-render = Image.open(os.path.join(ART, "source", "mark-3d-plush-play-original.png")).convert("RGB")
+# The "Projectionist head" mark comes from Figma as two pixel-aligned 1024px images of the same
+# render: the full-bleed original on indigo (with its warm glow) and a transparent cut-out of
+# the camera body alone (the image fill Figma uses in the lockups).
+render = Image.open(os.path.join(ART, "source", "mark-projectionist-head-original.jpg")).convert("RGB")
+cutout = Image.open(os.path.join(ART, "source", "mark-projectionist-head-cutout.png")).convert("RGBA")
 W = render.width
+assert render.size == cutout.size == (W, W), "render and cut-out must be the same square size"
 corners = [render.getpixel(p) for p in [(2, 2), (W - 3, 2), (2, W - 3), (W - 3, W - 3)]]
 RENDER_BG = tuple(int(statistics.median(c[i] for c in corners)) for i in range(3))
 
-# Cut the plush mark (and its warm glow) out of the indigo render by colour distance.
-def colour_alpha(img, bg, lo, hi):
-    import math
-    px = img.load()
-    a = Image.new("L", img.size)
-    ap = a.load()
-    for y in range(img.height):
-        for x in range(img.width):
-            p = px[x, y]
-            d = math.sqrt(sum((p[i] - bg[i]) ** 2 for i in range(3)))
-            ap[x, y] = max(0, min(255, int((d - lo) * 255 / (hi - lo))))
-    return a
+alpha = cutout.getchannel("A")
+sil_box = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()  # camera body + ears; sizes/centres the render
 
-alpha = colour_alpha(render, RENDER_BG, 18, 110)
-cutout = render.copy().convert("RGBA")
-cutout.putalpha(alpha)
-
-# Silhouette: only the bright, saturated cushion (not the floor glow) -> single-colour icons.
-def silhouette_mask(img):
-    px = img.load()
-    m = Image.new("L", img.size)
-    mp = m.load()
-    for y in range(img.height):
-        for x in range(img.width):
-            r, g, b = px[x, y]
-            mp[x, y] = 255 if (r > 150 and r - b > 90) else 0
-    m = m.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
-    return m.filter(ImageFilter.GaussianBlur(1.2))
-
-sil_mask = silhouette_mask(render)
-sil_box = sil_mask.getbbox()  # cushion + glow extent; used to size/centre the render
+# Lens ring, measured on the 1024 render: centre (512, 511), amber ring outer radius ~214, inner ~186.
+LENS_C, LENS_R_IN, LENS_GLASS_R = (512 / 1024, 511 / 1024), 186 / 1024, 118 / 1024
 
 
-def clean_play_shape(size=1024):
-    """Single-colour icon shape: a rounded play triangle with the cushion's proportions.
-    The photographic render has a glow and shading that don't survive as a flat silhouette."""
+def mark_shape(size=1024):
+    """Single-colour icon shape: the camera body's outline with the lens cut out as a ring, so the
+    mark still reads as a lens at notification/monochrome sizes."""
     S = size * 4
-    m = Image.new("L", (S, S), 0)
+    m = alpha.resize((S, S), Image.LANCZOS).point(lambda v: 255 if v > 128 else 0)
     d = ImageDraw.Draw(m)
-    r = S * 0.09  # corner radius: rounded triangle = inner triangle grown by r (Minkowski sum)
-    pts = [(0.10 * S + r, 0.06 * S + r * 1.6), (0.10 * S + r, 0.94 * S - r * 1.6), (0.92 * S - r * 1.9, 0.50 * S)]
-    d.polygon(pts, fill=255)
-    for i in range(3):
-        a, b = pts[i], pts[(i + 1) % 3]
-        d.line([a, b], fill=255, width=int(2 * r))
-        d.ellipse((a[0] - r, a[1] - r, a[0] + r, a[1] + r), fill=255)
+    cx, cy = LENS_C[0] * S, LENS_C[1] * S
+    for r, fill in ((LENS_R_IN * S, 0), (LENS_GLASS_R * S, 255)):
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
     m = m.resize((size, size), Image.LANCZOS)
     return m.crop(m.getbbox())
 
 
-PLAY = clean_play_shape()
+SHAPE = mark_shape()
 
 
 def silhouette(colour=(255, 255, 255)):
-    s = Image.new("RGBA", PLAY.size, colour + (0,))
-    s.putalpha(PLAY)
+    s = Image.new("RGBA", SHAPE.size, colour + (0,))
+    s.putalpha(SHAPE)
     return s
 
 
@@ -120,7 +96,8 @@ def fit_on(canvas_size, art, fraction, bg=None, centre_y=0.5):
 
 
 def square_render(size, mark_fraction):
-    """Full-bleed square: the render scaled so the cushion spans `mark_fraction`, padded with render bg."""
+    """Full-bleed square: the render scaled so the camera body spans `mark_fraction`, padded with
+    render bg. The render's edges are feathered so a padded edge never shows a seam."""
     box = sil_box
     mark_w = box[2] - box[0]
     scale = (mark_fraction * size) / mark_w
@@ -128,7 +105,10 @@ def square_render(size, mark_fraction):
     c = Image.new("RGB", (size, size), RENDER_BG)
     cx = (box[0] + box[2]) / 2 * scale
     cy = (box[1] + box[3]) / 2 * scale
-    c.paste(r, (round(size / 2 - cx), round(size / 2 - cy)))
+    feather = Image.new("L", r.size, 0)
+    e = max(1, round(r.width * 0.04))
+    ImageDraw.Draw(feather).rectangle((e, e, r.width - 1 - e, r.height - 1 - e), fill=255)
+    c.paste(r, (round(size / 2 - cx), round(size / 2 - cy)), feather.filter(ImageFilter.GaussianBlur(e / 2)))
     return c
 
 
@@ -173,13 +153,15 @@ def wordmark_svg(fill_couch, fill_night, path):
         f.write(svg)
 
 
-wordmark_svg(hexc(CREAM), hexc(AMBER), out("common", "wordmark.svg"))
+# The wordmark is one colour (cream on indigo, indigo on cream). wordmark.svg / wordmark-on-light.svg
+# keep their names for existing consumers.
+wordmark_svg(hexc(CREAM), hexc(CREAM), out("common", "wordmark.svg"))
 wordmark_svg(hexc(CREAM), hexc(CREAM), out("common", "wordmark-cream.svg"))
 wordmark_svg(hexc(INDIGO), hexc(INDIGO), out("common", "wordmark-indigo.svg"))
-wordmark_svg(hexc(INDIGO), "#E08A12", out("common", "wordmark-on-light.svg"))  # for light backgrounds
+wordmark_svg(hexc(INDIGO), hexc(INDIGO), out("common", "wordmark-on-light.svg"))  # for light backgrounds
 
 
-def wordmark_png(width, colours=(CREAM, AMBER)):
+def wordmark_png(width, colours=(CREAM, CREAM)):
     f = ImageFont.truetype(FONT, 400)
     f.set_variation_by_name("ExtraBold")
     w1 = f.getlength("Couch")
@@ -198,9 +180,11 @@ save(wordmark_png(2000, (CREAM, CREAM)), "common", "wordmark-cream-2000.png")
 save(wordmark_png(2000, (INDIGO, INDIGO)), "common", "wordmark-indigo-2000.png")
 
 # ---------------------------------------------------------------- common masters
-MASTER = square_render(1024, 0.62)
+# Camera body width as a fraction of a square icon (matches the Figma app icon, node 5:3).
+ICON = 0.68
+MASTER = square_render(1024, ICON)
 save(MASTER, "common", "icon-master-1024.png")                 # full bleed, no alpha
-save(cutout.crop(cutout.getbbox()), "common", "mark-cutout.png")  # transparent, with glow
+save(cutout.crop(cutout.getbbox()), "common", "mark-cutout.png")  # transparent, no glow
 save(silhouette(), "common", "mark-silhouette-white.png")
 save(silhouette(INDIGO), "common", "mark-silhouette-indigo.png")
 
@@ -208,17 +192,18 @@ save(silhouette(INDIGO), "common", "mark-silhouette-indigo.png")
 DPI = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 for q, s in DPI.items():
     n = round(48 * s)
-    sq = square_render(n * 4, 0.62).resize((n, n), Image.LANCZOS)
+    sq = square_render(n * 4, ICON).resize((n, n), Image.LANCZOS)
     legacy = sq.convert("RGBA"); legacy.putalpha(rounded_mask(n, 0.18))
     save(legacy, "android", f"mipmap-{q}", "ic_launcher.png")
     rnd = sq.convert("RGBA"); m = Image.new("L", (n, n), 0); ImageDraw.Draw(m).ellipse((0, 0, n - 1, n - 1), fill=255)
     rnd.putalpha(m)
     save(rnd, "android", f"mipmap-{q}", "ic_launcher_round.png")
     a = round(108 * s)
-    # adaptive foreground: cushion ~56dp of the 108dp canvas so it stays inside the 66dp safe zone
+    # adaptive foreground: body ~56dp of the 108dp canvas; its farthest pixel (the ears, ~0.5 x width
+    # from centre) sits ~28dp out, inside the 33dp-radius safe zone
     fg = square_render(a * 4, 56 / 108).resize((a, a), Image.LANCZOS)
     save(fg, "android", f"mipmap-{q}", "ic_launcher_foreground.png")
-    mono = fit_on((a, a), silhouette(), 44 / 108)
+    mono = fit_on((a, a), silhouette(), 50 / 108)
     save(mono, "android", f"mipmap-{q}", "ic_launcher_monochrome.png")
     st = round(24 * s)
     save(fit_on((st, st), silhouette(), 20 / 24), "android", f"drawable-{q}", "ic_stat_couchnight.png")
@@ -237,14 +222,14 @@ _w(out("android", "mipmap-anydpi-v26", "ic_launcher.xml"),
     '</adaptive-icon>\n')
 for q, s in (("xhdpi", 1), ("xxhdpi", 1.5), ("xxxhdpi", 2)):
     save(lockup_canvas((round(320 * s), round(180 * s)), 0.9), "android", f"drawable-{q}", "tv_banner.png")
-save(square_render(512, 0.62), "android", "play-store", "icon-512.png")
+save(square_render(512, ICON), "android", "play-store", "icon-512.png")
 save(lockup_canvas((1024, 500), 0.8), "android", "play-store", "feature-graphic-1024x500.png")
 save(lockup_canvas((1280, 720), 0.7), "android", "play-store", "tv-banner-1280x720.png")
 
 # ---------------------------------------------------------------- Apple
 save(MASTER, "apple", "AppIcon-1024.png")                            # iOS/iPadOS: no alpha, square
 # macOS: rounded rect with shadow inside a transparent 1024 canvas (Big Sur grid: 824 body)
-body = square_render(824 * 2, 0.62).resize((824, 824), Image.LANCZOS).convert("RGBA")
+body = square_render(824 * 2, ICON).resize((824, 824), Image.LANCZOS).convert("RGBA")
 body.putalpha(rounded_mask(824, 0.225))
 mac = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
 shadow = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
@@ -267,14 +252,14 @@ save(lockup_canvas((1170, 2532), 0.6, stacked=True), "apple", "LaunchScreen-1170
 
 # ---------------------------------------------------------------- Web
 for n in (16, 32, 48):
-    save(square_render(n * 8, 0.78).resize((n, n), Image.LANCZOS), "web", f"favicon-{n}.png")
-ico = square_render(256, 0.78)
+    save(square_render(n * 8, 0.86).resize((n, n), Image.LANCZOS), "web", f"favicon-{n}.png")
+ico = square_render(256, 0.86)
 ico.save(out("web", "favicon.ico"), sizes=[(16, 16), (32, 32), (48, 48)])
-save(square_render(180, 0.62), "web", "apple-touch-icon.png")
+save(square_render(180, ICON), "web", "apple-touch-icon.png")
 for n in (192, 512):
-    i = square_render(n, 0.62).convert("RGBA"); i.putalpha(rounded_mask(n, 0.18))
+    i = square_render(n, ICON).convert("RGBA"); i.putalpha(rounded_mask(n, 0.18))
     save(i, "web", f"icon-{n}.png")
-save(square_render(512, 0.5), "web", "icon-maskable-512.png")       # inside the 80% safe circle
+save(square_render(512, 0.6), "web", "icon-maskable-512.png")       # ears reach ~30% from centre: inside the 40% safe radius
 save(lockup_canvas((1200, 630), 0.75), "web", "og-image-1200x630.png")
 _w(out("web", "theme.json"),
     '{\n  "theme_color": "%s",\n  "background_color": "%s",\n  "colors": {"indigo": "%s", "cream": "%s", "amber": "%s",'
@@ -282,11 +267,9 @@ _w(out("web", "theme.json"),
     % (hexc(INDIGO), hexc(INDIGO), hexc(INDIGO), hexc(CREAM), hexc(AMBER), hexc(VELVET), hexc(RUST)))
 
 
-# ---------------------------------------------------------------- nav lockup (cushion + wordmark, transparent)
+# ---------------------------------------------------------------- nav lockup (mark + wordmark, transparent)
 def nav_lockup(height):
-    mark = cutout.crop(cutout.getbbox())
-    # trim most of the floor glow so the cushion reads at small sizes
-    mark = mark.crop((0, 0, mark.width, int(mark.height * 0.93)))
+    mark = cutout.crop(sil_box)
     mh = height
     mark = mark.resize((round(mark.width * mh / mark.height), mh), Image.LANCZOS)
     wm = wordmark_png(2000)
@@ -303,4 +286,4 @@ save(nav_lockup(400), "common", "lockup-horizontal-transparent.png")
 
 shutil.copyfile(os.path.join(ART, "COPYRIGHT"), os.path.join(OUT, "COPYRIGHT"))
 n = sum(len(f) for _, _, f in os.walk(OUT))
-print(f"assets: {n} files in dist/assets (render background {hexc(RENDER_BG)}, cushion box {sil_box})")
+print(f"assets: {n} files in dist/assets (render background {hexc(RENDER_BG)}, mark box {sil_box})")
